@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{% block title %}CyberForge{% endblock %} · Cybersecurity Toolkit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+{% block extra_head %}{% endblock %}
+</head>
+<body>
+
+<div class="app-shell">
+
+  <!-- === Main content === -->
+  <div class="main-area">
+    <header class="topbar">
+      <div class="topbar-title">
+        <h1>{% block page_title %}Dashboard{% endblock %}</h1>
+        <p class="topbar-subtitle">{% block page_subtitle %}Unified cybersecurity assessment platform{% endblock %}</p>
+      </div>
+
+      <div class="topbar-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" id="global-search" placeholder="Search modules...">
+      </div>
+
+      <div class="topbar-right">
+        <!-- <span class="topbar-status"><span class="status-dot"></span> System Online</span> -->
+
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle theme" style="width:auto;">
+          <span class="theme-toggle-icon">☾</span>
+          <span class="theme-toggle-label">Dark Mode</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="content">
+      {% block content %}{% endblock %}
+    </main>
+
+    <footer class="app-footer">
+      <span>CyberForge Cybersecurity Toolkit — built for educational &amp; authorized security testing use only.</span>
+    </footer>
+  </div>
+</div>
+
+<!-- === PDF Preview Modal === -->
+<div class="cf-modal-overlay" id="cf-modal-overlay">
+  <div class="cf-modal">
+    <div class="cf-modal-head">
+      <h3>▤ <span class="cf-modal-title">Report Preview</span></h3>
+      <button class="cf-modal-close" type="button" aria-label="Close preview">✕</button>
+    </div>
+    <div class="cf-modal-body">
+      <iframe src="about:blank" title="Report preview"></iframe>
+    </div>
+    <div class="cf-modal-foot">
+      <a href="#" class="btn btn-secondary btn-sm" data-modal-download target="_blank" rel="noopener">⬇ Download PDF</a>
+    </div>
+  </div>
+</div>
+
+<div id="toast-container" class="toast-container"></div>
+
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+{% block extra_scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+{% set active_page = "network" %}
+{% block title %}Network Scanner{% endblock %}
+{% block page_title %}Network Scanner{% endblock %}
+{% block page_subtitle %}Multi-threaded port scanning &amp; service risk profiling{% endblock %}
+
+{% block content %}
+
+<div class="card">
+  <div class="card-header">
+    <div>
+      <h2>Scan a Host</h2>
+      <p class="card-desc">Only scan hosts you own or are authorized to test. Defaults to common/well-known ports.</p>
+    </div>
+  </div>
+  <form id="network-form">
+    <div class="field">
+      <label for="host-input">Target Host / IP</label>
+      <input class="input" type="text" id="host-input" placeholder="e.g. 127.0.0.1 or scanme.example.com" required>
+    </div>
+
+    <div class="field">
+      <label>Scan Mode</label>
+      <div class="flex gap-12">
+        <label class="checkbox-row"><input type="radio" name="mode" value="common" checked> Common Ports (fast)</label>
+        <label class="checkbox-row"><input type="radio" name="mode" value="range"> Custom Range</label>
+      </div>
+    </div>
+
+    <div class="field input-row" id="range-fields" style="display:none;">
+      <div style="flex:1;">
+        <label for="port-start">Start Port</label>
+        <input class="input" type="number" id="port-start" min="1" max="65535" value="1">
+      </div>
+      <div style="flex:1;">
+        <label for="port-end">End Port</label>
+        <input class="input" type="number" id="port-end" min="1" max="65535" value="1024">
+      </div>
+    </div>
+
+    <button type="submit" class="btn btn-primary" id="scan-btn">⛶ Start Scan</button>
+  </form>
+</div>
+
+<div id="result-section" class="hidden">
+
+  <div class="grid grid-3 mt-24">
+    <div class="stat-tile">
+      <span class="stat-icon">⛶</span>
+      <div class="stat-value" id="stat-scanned">--</div>
+      <div class="stat-label">Ports Scanned</div>
+    </div>
+    <div class="stat-tile">
+      <span class="stat-icon">◈</span>
+      <div class="stat-value" id="stat-open">--</div>
+      <div class="stat-label">Open Ports Found</div>
+    </div>
+    <div class="stat-tile">
+      <span class="stat-icon">☍</span>
+      <div class="stat-value" id="stat-risk">--</div>
+      <div class="stat-label">Host Risk Level</div>
+    </div>
+  </div>
+
+  <details class="card mt-24" open>
+    <summary class="card-header"><h3>⛶ Open Ports</h3></summary>
+    <div class="details-body">
+      <input class="input mt-8" style="margin-bottom:12px;" type="text" placeholder="Filter ports..." data-table-search="#ports-table">
+      <div class="table-wrap">
+        <table class="data-table" id="ports-table">
+          <thead><tr><th>Port</th><th>Service</th><th>Risk</th><th>Details</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </details>
+
+  <div class="flex gap-8 mt-24">
+    <button class="btn btn-secondary btn-sm" id="download-pdf-btn">▤ Export PDF</button>
+    <button class="btn btn-violet btn-sm" id="preview-pdf-btn">👁 Preview PDF</button>
+  </div>
+</div>
+
+<div id="loading-state" class="card mt-24 hidden">
+  <div class="scan-progress active">
+    <div class="scan-progress-ring">
+      <svg viewBox="0 0 50 50"><circle cx="25" cy="25" r="20" fill="none" stroke="var(--neon)" stroke-width="4" stroke-linecap="round" stroke-dasharray="90 40"/></svg>
+    </div>
+    <div class="scan-progress-label">PROBING HOST — THIS MAY TAKE A MOMENT…</div>
+    <div class="scan-progress-steps">
+      <div class="scan-progress-step done"><span class="dot"></span> Resolving target host</div>
+      <div class="scan-progress-step active"><span class="dot"></span> Probing TCP ports</div>
+      <div class="scan-progress-step"><span class="dot"></span> Identifying services</div>
+      <div class="scan-progress-step"><span class="dot"></span> Scoring host risk level</div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function () {
+  const form = document.getElementById("network-form");
+  const scanBtn = document.getElementById("scan-btn");
+  const resultSection = document.getElementById("result-section");
+  const loadingState = document.getElementById("loading-state");
+  const rangeFields = document.getElementById("range-fields");
+  let lastResult = null;
+
+  document.querySelectorAll('input[name="mode"]').forEach(radio => {
+    radio.addEventListener("change", () => {
+      rangeFields.style.display = document.querySelector('input[name="mode"]:checked').value === "range" ? "flex" : "none";
+    });
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const host = document.getElementById("host-input").value.trim();
+    const mode = document.querySelector('input[name="mode"]:checked').value;
+    if (!host) return;
+
+    const payload = { host, mode };
+    if (mode === "range") {
+      payload.port_start = document.getElementById("port-start").value;
+      payload.port_end = document.getElementById("port-end").value;
+    }
+
+    resultSection.classList.add("hidden");
+    loadingState.classList.remove("hidden");
+    CFUtils.setLoading(scanBtn, true, "Scanning...");
+
+    try {
+      const data = await CFApi.post("/api/network/scan", payload);
+      lastResult = data;
+      render(data);
+      resultSection.classList.remove("hidden");
+      showToast("Network scan complete.", "success");
+      CFHistory.push({ module: "Network Scanner", target: data.host, verdict: data.risk_level, severity: data.risk_level });
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      loadingState.classList.add("hidden");
+      CFUtils.setLoading(scanBtn, false);
+    }
+  });
+
+  function render(data) {
+    document.getElementById("stat-scanned").textContent = data.ports_scanned;
+    document.getElementById("stat-open").textContent = data.open_ports_count;
+    document.getElementById("stat-risk").textContent = data.risk_level;
+
+    const tbody = document.querySelector("#ports-table tbody");
+    tbody.innerHTML = data.open_ports.length
+      ? data.open_ports.map(p => `
+          <tr>
+            <td class="mono">${p.port}</td>
+            <td>${p.known_service_name || p.service || "unknown"}</td>
+            <td><span class="badge ${CFUtils.severityBadgeClass(p.risk_level)}">${p.risk_level}</span></td>
+            <td class="text-muted" style="font-size:12.5px;">${CFUtils.escapeHtml(p.risk_reason)}</td>
+          </tr>`).join("")
+      : `<tr><td colspan="4" class="text-muted">No open ports found in the scanned range.</td></tr>`;
+  }
+
+  document.getElementById("download-pdf-btn").addEventListener("click", () => downloadReport("pdf"));
+  document.getElementById("preview-pdf-btn").addEventListener("click", () => downloadReport("pdf", true));
+
+  async function downloadReport(format, preview = false) {
+    if (!lastResult) return;
+    try {
+      const payload = {
+        format, module: "Network Scan",
+        data: {
+          target: lastResult.host, verdict: lastResult.risk_level,
+          risk_score: lastResult.risk_score,
+          summary: `Network scan of ${lastResult.host}: ${lastResult.open_ports_count} open port(s) found out of ${lastResult.ports_scanned} scanned.`,
+          issues: lastResult.open_ports.map(p => ({ severity: p.risk_level, issue: `Port ${p.port} (${p.known_service_name}) open — ${p.risk_reason}` })),
+          recommendations: ["Close or firewall any ports not explicitly required.", "Ensure exposed services are patched and require strong authentication.", "Consider placing sensitive services behind a VPN."],
+          raw_data: lastResult,
+        },
+      };
+      const res = await CFApi.post("/api/report/generate", payload);
+      if (preview) {
+        CFModal.preview(res.download_url + "?inline=1", "Network Scan Report");
+      } else {
+        window.location.href = res.download_url;
+      }
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+})();
+</script>
+{% endblock %}

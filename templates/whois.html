@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% set active_page = "whois" %}
+{% block title %}WHOIS &amp; Domain Intelligence{% endblock %}
+{% block page_title %}WHOIS &amp; Domain Intelligence{% endblock %}
+{% block page_subtitle %}Registrar details, domain age &amp; DNS records{% endblock %}
+
+{% block content %}
+
+<div class="card">
+  <div class="card-header">
+    <div>
+      <h2>Investigate a Domain</h2>
+      <p class="card-desc">Enter a bare domain (e.g. example.com) or a full URL.</p>
+    </div>
+  </div>
+  <form id="whois-form">
+    <div class="field">
+      <label for="domain-input">Domain</label>
+      <input class="input" type="text" id="domain-input" placeholder="example.com" required>
+    </div>
+    <button type="submit" class="btn btn-primary" id="analyze-btn">◎ Investigate Domain</button>
+  </form>
+</div>
+
+<div id="result-section" class="hidden">
+
+  <div class="grid mt-24" style="max-width:260px;">
+    <div class="stat-tile">
+      <span class="stat-icon">◎</span>
+      <div class="stat-value" id="stat-age">--</div>
+      <div class="stat-label">Domain Age (days)</div>
+    </div>
+  </div>
+
+  <details class="card mt-24" open>
+    <summary class="card-header"><h3>🗂 Registrar &amp; WHOIS Details</h3></summary>
+    <div class="details-body table-wrap">
+      <table class="data-table" id="whois-table"><tbody></tbody></table>
+    </div>
+  </details>
+
+  <details class="card mt-24" open>
+    <summary class="card-header">
+      <div>
+        <h3>🌐 DNS Records</h3>
+        <p class="card-desc">A, AAAA, MX, NS, TXT, CNAME, SOA</p>
+      </div>
+    </summary>
+    <div class="details-body">
+      <input class="input mt-8" style="margin-bottom:12px;" type="text" placeholder="Filter DNS records..." data-table-search="#dns-table">
+      <div class="table-wrap">
+        <table class="data-table" id="dns-table">
+          <thead><tr><th>Record Type</th><th>Values</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </details>
+
+  <div class="flex gap-8 mt-24">
+    <button class="btn btn-secondary btn-sm" id="download-pdf-btn">▤ Export PDF</button>
+    <button class="btn btn-violet btn-sm" id="preview-pdf-btn">👁 Preview PDF</button>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{{ url_for('static', filename='js/charts.js') }}"></script>
+<script>
+(function () {
+  const form = document.getElementById("whois-form");
+  const analyzeBtn = document.getElementById("analyze-btn");
+  const resultSection = document.getElementById("result-section");
+  let lastResult = null;
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const domain = document.getElementById("domain-input").value.trim();
+    if (!domain) return;
+
+    CFUtils.setLoading(analyzeBtn, true, "Investigating...");
+    try {
+      const data = await CFApi.post("/api/whois/analyze", { domain });
+      lastResult = data;
+      render(data);
+      resultSection.classList.remove("hidden");
+      showToast("Domain investigation complete.", "success");
+      CFHistory.push({ module: "WHOIS Intel", target: domain, verdict: "Analyzed", severity: "Info" });
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      CFUtils.setLoading(analyzeBtn, false);
+    }
+  });
+
+  function render(data) {
+    const w = data.whois;
+    document.getElementById("stat-age").textContent = w.domain_age_days ?? "N/A";
+
+    const whoisRows = [
+      ["Registrar", w.registrar || "Unavailable"],
+      ["Creation Date", w.creation_date || "Unavailable"],
+      ["Expiration Date", w.expiration_date || "Unavailable"],
+      ["Last Updated", w.updated_date || "Unavailable"],
+      ["Name Servers", (w.name_servers || []).join(", ") || "Unavailable"],
+      ["Status", (w.status || []).join(", ") || "Unavailable"],
+    ];
+    document.querySelector("#whois-table tbody").innerHTML = whoisRows.map(([k, v]) =>
+      `<tr><td style="color:var(--text-muted);width:40%;">${k}</td><td class="mono">${CFUtils.escapeHtml(String(v))}</td></tr>`
+    ).join("");
+
+    const dnsBody = document.querySelector("#dns-table tbody");
+    dnsBody.innerHTML = "";
+    Object.entries(data.dns_records).forEach(([type, values]) => {
+      dnsBody.innerHTML += `<tr><td class="mono">${type}</td><td class="mono">${values.length ? CFUtils.escapeHtml(values.join(", ")) : '<span class="text-muted">None found</span>'}</td></tr>`;
+    });
+  }
+
+  document.getElementById("download-pdf-btn").addEventListener("click", () => downloadReport("pdf"));
+  document.getElementById("preview-pdf-btn").addEventListener("click", () => downloadReport("pdf", true));
+
+  async function downloadReport(format, preview = false) {
+    if (!lastResult) return;
+    try {
+      const payload = {
+        format, module: "Domain Intelligence",
+        data: {
+          target: lastResult.domain,
+          verdict: "WHOIS Lookup",
+          summary: `WHOIS & domain intelligence report for ${lastResult.domain}.`,
+          recommendations: ["Verify registrar and DNS records match your expectations before trusting this domain."],
+          raw_data: lastResult,
+        },
+      };
+      const res = await CFApi.post("/api/report/generate", payload);
+      if (preview) {
+        CFModal.preview(res.download_url + "?inline=1", "Domain Intelligence Report");
+      } else {
+        window.location.href = res.download_url;
+      }
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+})();
+</script>
+{% endblock %}

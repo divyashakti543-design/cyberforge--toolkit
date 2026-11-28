@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% set active_page = "scanner" %}
+{% block title %}Website Security Scanner{% endblock %}
+{% block page_title %}Website Security Scanner{% endblock %}
+{% block page_subtitle %}SSL/TLS, security headers, redirects &amp; technology fingerprinting{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header">
+    <div>
+      <h2>Scan a Website</h2>
+      <p class="card-desc">Only scan sites you own or are authorized to test.</p>
+    </div>
+  </div>
+  <form id="scanner-form">
+    <div class="field">
+      <label for="url-input">Website URL</label>
+      <input class="input" type="text" id="url-input" placeholder="e.g. https://example.com" required>
+    </div>
+    <button type="submit" class="btn btn-primary" id="scan-btn">⛶ Start Scan</button>
+  </form>
+</div>
+
+<div id="result-section" class="hidden">
+  <div class="grid grid-3 mt-24">
+    <div class="stat-tile"><div class="stat-value" id="stat-grade">--</div><div class="stat-label">Grade</div></div>
+    <div class="stat-tile"><div class="stat-value" id="stat-score">--</div><div class="stat-label">Security Score</div></div>
+    <div class="stat-tile"><div class="stat-value" id="stat-issues">--</div><div class="stat-label">Issues Found</div></div>
+  </div>
+
+  <details class="card mt-24" open>
+    <summary class="card-header"><h3>Security Headers</h3></summary>
+    <div class="details-body"><div class="table-wrap">
+      <table class="data-table" id="headers-table">
+        <thead><tr><th>Header</th><th>Status</th><th>Value</th></tr></thead><tbody></tbody>
+      </table>
+    </div></div>
+  </details>
+
+  <details class="card mt-24" open>
+    <summary class="card-header"><h3>SSL / HTTPS &amp; Discovery</h3></summary>
+    <div class="details-body"><ul id="info-list" class="signal-list"></ul></div>
+  </details>
+
+  <details class="card mt-24" open>
+    <summary class="card-header"><h3>Issues &amp; Recommendations</h3></summary>
+    <div class="details-body">
+      <ul id="issues-list" class="signal-list"></ul>
+      <h4 class="mt-24">Recommendations</h4>
+      <ul id="recs-list" class="signal-list"></ul>
+    </div>
+  </details>
+
+  <div class="flex gap-8 mt-24">
+    <button class="btn btn-secondary btn-sm" id="download-pdf-btn">▤ Export PDF</button>
+    <button class="btn btn-violet btn-sm" id="preview-pdf-btn">👁 Preview PDF</button>
+  </div>
+</div>
+
+<div id="loading-state" class="card mt-24 hidden">
+  <div class="scan-progress active">
+    <div class="scan-progress-label">SCANNING WEBSITE — THIS MAY TAKE A MOMENT…</div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function () {
+  const form = document.getElementById("scanner-form");
+  const btn = document.getElementById("scan-btn");
+  const resultSection = document.getElementById("result-section");
+  const loading = document.getElementById("loading-state");
+  const esc = CFUtils.escapeHtml;
+  let last = null;
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const url = document.getElementById("url-input").value.trim();
+    if (!url) return;
+    resultSection.classList.add("hidden");
+    loading.classList.remove("hidden");
+    CFUtils.setLoading(btn, true, "Scanning...");
+    try {
+      const data = await CFApi.post("/api/scanner/scan", { url });
+      last = data; render(data);
+      resultSection.classList.remove("hidden");
+      showToast("Website scan complete.", "success");
+      CFHistory.push({ module: "Website Scanner", target: data.final_url, verdict: "Grade " + data.grade, severity: data.risk_level });
+    } catch (err) { showToast(err.message, "error"); }
+    finally { loading.classList.add("hidden"); CFUtils.setLoading(btn, false); }
+  });
+
+  function li(icon, cls, html) { return `<li class="signal-item ${cls}"><span class="signal-icon">${icon}</span>${html}</li>`; }
+
+  function render(d) {
+    document.getElementById("stat-grade").textContent = d.grade;
+    document.getElementById("stat-score").textContent = d.overall_score + "/100";
+    document.getElementById("stat-issues").textContent = d.issues.length;
+
+    document.querySelector("#headers-table tbody").innerHTML = d.headers.results.map(h => `
+      <tr><td class="mono">${esc(h.header)}</td>
+      <td><span class="badge ${h.present ? "badge-safe" : CFUtils.severityBadgeClass(h.severity_if_missing)}">${h.present ? "Present" : "Missing"}</span></td>
+      <td class="text-muted" style="font-size:12.5px;">${esc(h.value || "—")}</td></tr>`).join("");
+
+    const info = [];
+    info.push(li("🔒", d.https.enabled ? "safe" : "danger", d.https.enabled ? "Served over HTTPS." : "Not served over HTTPS."));
+    if (d.https.http_redirects_to_https !== null)
+      info.push(li("↪", d.https.http_redirects_to_https ? "safe" : "warning", d.https.http_redirects_to_https ? "HTTP redirects to HTTPS." : "HTTP does not redirect to HTTPS."));
+    info.push(li("📜", d.ssl.valid ? "safe" : "danger",
+      d.ssl.valid ? `Valid certificate (${esc(d.ssl.protocol || "")}), issuer ${esc(d.ssl.issuer || "unknown")}, expires in ${d.ssl.days_until_expiry} days.`
+                  : `Certificate problem: ${esc(d.ssl.error || "unknown")}`));
+    info.push(li("🤖", "info", d.robots_txt.found ? `robots.txt found (${d.robots_txt.disallowed_paths.length} disallowed path(s)).` : "No robots.txt found."));
+    info.push(li("🗺", "info", d.sitemap_xml.found ? "sitemap.xml found." : "No sitemap.xml found."));
+    if (d.technologies.length) info.push(li("⚙", "info", "Detected: " + d.technologies.map(esc).join(", ")));
+    document.getElementById("info-list").innerHTML = info.join("");
+
+    document.getElementById("issues-list").innerHTML = d.issues.length
+      ? d.issues.map(i => `<li class="signal-item danger"><span class="badge ${CFUtils.severityBadgeClass(i.severity)}">${i.severity}</span>&nbsp;${esc(i.issue)}</li>`).join("")
+      : li("✔", "safe", "No issues detected.");
+    document.getElementById("recs-list").innerHTML = d.recommendations.map(r => li("➤", "info", esc(r))).join("");
+  }
+
+  async function report(preview) {
+    if (!last) return;
+    try {
+      const res = await CFApi.post("/api/report/generate", {
+        format: "pdf", module: "Website Scan",
+        data: { target: last.final_url, grade: last.grade, risk_score: last.overall_score,
+                verdict: "Grade " + last.grade,
+                summary: `Website security scan of ${last.final_url}: score ${last.overall_score}/100 (grade ${last.grade}), ${last.issues.length} issue(s).`,
+                issues: last.issues, recommendations: last.recommendations, raw_data: last },
+      });
+      if (preview) CFModal.preview(res.download_url + "?inline=1", "Website Scan Report");
+      else window.location.href = res.download_url;
+    } catch (err) { showToast(err.message, "error"); }
+  }
+  document.getElementById("download-pdf-btn").addEventListener("click", () => report(false));
+  document.getElementById("preview-pdf-btn").addEventListener("click", () => report(true));
+})();
+</script>
+{% endblock %}

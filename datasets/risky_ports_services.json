@@ -1,0 +1,22 @@
+{
+  "21": {"service": "FTP", "risk": "High", "reason": "Unencrypted credential transmission, common target for brute-force."},
+  "22": {"service": "SSH", "risk": "Medium", "reason": "Secure if key-based auth is enforced; risky if weak passwords are allowed."},
+  "23": {"service": "Telnet", "risk": "Critical", "reason": "Unencrypted remote access protocol, should never be exposed."},
+  "25": {"service": "SMTP", "risk": "Medium", "reason": "Can be abused for open relay / spam if misconfigured."},
+  "53": {"service": "DNS", "risk": "Medium", "reason": "Potential for DNS amplification attacks if open resolver."},
+  "80": {"service": "HTTP", "risk": "Medium", "reason": "Unencrypted web traffic; should redirect to HTTPS."},
+  "110": {"service": "POP3", "risk": "High", "reason": "Often transmits credentials in plaintext."},
+  "135": {"service": "MS RPC", "risk": "High", "reason": "Frequently targeted by Windows worms/exploits."},
+  "139": {"service": "NetBIOS", "risk": "High", "reason": "Legacy file sharing protocol, common attack surface."},
+  "143": {"service": "IMAP", "risk": "Medium", "reason": "Can leak credentials if unencrypted."},
+  "443": {"service": "HTTPS", "risk": "Low", "reason": "Encrypted web traffic; verify certificate configuration."},
+  "445": {"service": "SMB", "risk": "Critical", "reason": "Historically exploited (e.g., EternalBlue/WannaCry)."},
+  "1433": {"service": "MSSQL", "risk": "High", "reason": "Database port; should not be internet-facing."},
+  "3306": {"service": "MySQL", "risk": "High", "reason": "Database port; should not be internet-facing."},
+  "3389": {"service": "RDP", "risk": "Critical", "reason": "Frequent target for ransomware brute-force attacks."},
+  "5432": {"service": "PostgreSQL", "risk": "High", "reason": "Database port; should not be internet-facing."},
+  "5900": {"service": "VNC", "risk": "High", "reason": "Remote desktop access, often weakly authenticated."},
+  "6379": {"service": "Redis", "risk": "Critical", "reason": "Frequently deployed with no authentication, actively exploited."},
+  "8080": {"service": "HTTP-Alt", "risk": "Medium", "reason": "Alternative web port, often used for admin panels."},
+  "27017": {"service": "MongoDB", "risk": "Critical", "reason": "Frequently exposed without authentication."}
+}

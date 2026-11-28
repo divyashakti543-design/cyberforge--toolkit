@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% set active_page = "threat" %}
+{% block title %}Threat Intelligence{% endblock %}
+{% block page_title %}Threat Intelligence Engine{% endblock %}
+{% block page_subtitle %}Cross-reference URLs, domains, hashes &amp; text against local threat datasets{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header"><div>
+    <h2>Look Up an Indicator</h2>
+    <p class="card-desc">Paste a URL, domain, MD5/SHA1/SHA256 hash, or suspicious text.</p>
+  </div></div>
+  <form id="threat-form">
+    <div class="field">
+      <label for="ioc-input">Indicator</label>
+      <input class="input" type="text" id="ioc-input" placeholder="e.g. paypa1-secure.com" required>
+    </div>
+    <button type="submit" class="btn btn-primary" id="lookup-btn">◈ Look Up</button>
+  </form>
+</div>
+
+<div id="result-section" class="hidden">
+  <div class="grid grid-3 mt-24">
+    <div class="stat-tile"><div class="stat-value" id="stat-verdict">--</div><div class="stat-label">Verdict</div></div>
+    <div class="stat-tile"><div class="stat-value" id="stat-type">--</div><div class="stat-label">Indicator Type</div></div>
+    <div class="stat-tile"><div class="stat-value" id="stat-score">--</div><div class="stat-label">Risk Score</div></div>
+  </div>
+  <div class="card mt-24">
+    <div class="card-header"><h3>Findings</h3></div>
+    <ul id="findings-list" class="signal-list"></ul>
+    <h4 class="mt-24">Recommendations</h4>
+    <ul id="recs-list" class="signal-list"></ul>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function () {
+  const esc = CFUtils.escapeHtml;
+  const form = document.getElementById("threat-form");
+  const btn = document.getElementById("lookup-btn");
+  const section = document.getElementById("result-section");
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const indicator = document.getElementById("ioc-input").value.trim();
+    if (!indicator) return;
+    CFUtils.setLoading(btn, true, "Searching...");
+    try {
+      const d = await CFApi.post("/api/threat/lookup", { indicator });
+      document.getElementById("stat-verdict").textContent = d.verdict;
+      document.getElementById("stat-type").textContent = d.indicator_type.toUpperCase();
+      document.getElementById("stat-score").textContent = d.risk_score + "/100";
+      document.getElementById("findings-list").innerHTML = d.findings.length
+        ? d.findings.map(f => `<li class="signal-item danger"><span class="signal-icon">☠</span>
+            <strong>${esc(f.source)}</strong>: ${esc(Array.isArray(f.match) ? f.match.join(", ") : f.match)}
+            ${f.category ? "(" + esc(f.category) + ")" : ""}${f.name ? " — " + esc(f.name) : ""}</li>`).join("")
+        : `<li class="signal-item safe"><span class="signal-icon">✔</span>No matches in local threat datasets.</li>`;
+      document.getElementById("recs-list").innerHTML = d.recommendations.map(r => `<li class="signal-item info"><span class="signal-icon">➤</span>${esc(r)}</li>`).join("");
+      section.classList.remove("hidden");
+      CFHistory.push({ module: "Threat Intel", target: d.indicator.slice(0, 60), verdict: d.verdict, severity: d.risk_level });
+    } catch (err) { showToast(err.message, "error"); }
+    finally { CFUtils.setLoading(btn, false); }
+  });
+})();
+</script>
+{% endblock %}

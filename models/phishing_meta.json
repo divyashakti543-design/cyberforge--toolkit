@@ -1,0 +1,62 @@
+{
+  "trained_at": "2026-07-14T05:55:56.115818Z",
+  "feature_columns": [
+    "url_length",
+    "domain_length",
+    "num_dots",
+    "num_hyphens",
+    "num_underscores",
+    "num_digits",
+    "num_special_chars",
+    "num_subdomains",
+    "has_ip_address",
+    "has_at_symbol",
+    "has_https",
+    "suspicious_https_token",
+    "has_port",
+    "path_length",
+    "num_query_params",
+    "has_double_slash_redirect",
+    "url_entropy",
+    "has_valid_ssl",
+    "ssl_cert_age_days",
+    "domain_age_days",
+    "domain_expiry_days",
+    "has_dns_record",
+    "num_forms",
+    "num_password_fields",
+    "num_iframes",
+    "has_favicon",
+    "external_link_ratio",
+    "num_scripts",
+    "has_suspicious_keywords",
+    "has_meta_refresh",
+    "num_hyperlinks",
+    "has_hsts_header",
+    "has_csp_header",
+    "has_x_frame_options",
+    "title_domain_similarity"
+  ],
+  "metrics": {
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1_score": 1.0,
+    "roc_auc": 1.0,
+    "confusion_matrix": [
+      [
+        500,
+        0
+      ],
+      [
+        0,
+        500
+      ]
+    ],
+    "test_samples": 1000,
+    "train_samples": 4000
+  },
+  "epochs_run": 40,
+  "framework": "tensorflow-2.17.0",
+  "architecture": "Dense(128)-BN-Dropout-Dense(64)-BN-Dropout-Dense(32)-Dropout-Dense(1,sigmoid)"
+}

@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% set active_page = "file" %}
+{% block title %}File Analyzer{% endblock %}
+{% block page_title %}File Security Analyzer{% endblock %}
+{% block page_subtitle %}Hash generation &amp; malware-signature comparison{% endblock %}
+
+{% block content %}
+
+<div class="card">
+  <div class="card-header">
+    <div>
+      <h2>Upload a File</h2>
+      <p class="card-desc">The file is analyzed and deleted from the server immediately after — nothing is retained.</p>
+    </div>
+  </div>
+  <form id="file-form">
+    <div class="file-drop" id="file-drop">
+      <div class="file-drop-icon">⌘</div>
+      <p id="file-drop-text">Drag &amp; drop a file here, or click to browse</p>
+      <input type="file" id="file-input" style="display:none;">
+    </div>
+    <button type="submit" class="btn btn-primary mt-16" id="analyze-btn" disabled>⌘ Analyze File</button>
+  </form>
+</div>
+
+<div id="result-section" class="hidden">
+
+  <div class="card mt-24">
+    <div class="grid grid-2" style="align-items:center;">
+      <div>
+        <div class="flex items-center gap-12">
+          <span class="badge badge-info" id="verdict-badge" style="font-size:14px; padding:8px 16px;">--</span>
+          <span class="text-muted mono" id="filename-label" style="font-size:12.5px;"></span>
+        </div>
+        <div class="mt-16">
+          <div class="flex justify-between"><span class="text-muted" style="font-size:12px;">Risk Score</span><span class="mono" id="risk-score-label">0/100</span></div>
+          <div class="progress-track mt-8"><div class="progress-fill" id="risk-bar" style="width:0%"></div></div>
+        </div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-label">File Size</div>
+        <div class="stat-value" id="file-size" style="font-size:20px;">--</div>
+      </div>
+    </div>
+  </div>
+
+  <details class="card mt-24" open>
+    <summary class="card-header"><h3>🔐 File Hashes</h3></summary>
+    <div class="details-body table-wrap"><table class="data-table" id="hash-table"><tbody></tbody></table></div>
+  </details>
+
+  <details class="card mt-24" open>
+    <summary class="card-header"><h3>⚠ Risk Assessment</h3></summary>
+    <div class="details-body"><ul class="signal-list" id="flags-list"></ul></div>
+  </details>
+
+  <div class="flex gap-8 mt-24">
+    <button class="btn btn-secondary btn-sm" id="download-pdf-btn">▤ Export PDF</button>
+    <button class="btn btn-violet btn-sm" id="preview-pdf-btn">👁 Preview PDF</button>
+    <button class="btn btn-ghost btn-sm" id="download-json-btn">⌘ Export JSON</button>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function () {
+  const form = document.getElementById("file-form");
+  const dropZone = document.getElementById("file-drop");
+  const fileInput = document.getElementById("file-input");
+  const analyzeBtn = document.getElementById("analyze-btn");
+  const resultSection = document.getElementById("result-section");
+  const dropText = document.getElementById("file-drop-text");
+  let selectedFile = null, lastResult = null;
+
+  dropZone.addEventListener("click", () => fileInput.click());
+  dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("dragover"); });
+  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+  dropZone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropZone.classList.remove("dragover");
+    if (e.dataTransfer.files.length) setFile(e.dataTransfer.files[0]);
+  });
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files.length) setFile(fileInput.files[0]);
+  });
+
+  function setFile(file) {
+    selectedFile = file;
+    dropText.textContent = `Selected: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+    analyzeBtn.disabled = false;
+  }
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!selectedFile) return;
+
+    const formData = new FormData();
+    formData.append("file", selectedFile);
+
+    CFUtils.setLoading(analyzeBtn, true, "Analyzing...");
+    try {
+      const data = await CFApi.upload("/api/file/analyze", formData);
+      lastResult = data;
+      render(data);
+      resultSection.classList.remove("hidden");
+      showToast("File analysis complete.", "success");
+      CFHistory.push({ module: "File Analyzer", target: data.metadata.filename, verdict: data.verdict, severity: data.verdict });
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      CFUtils.setLoading(analyzeBtn, false);
+    }
+  });
+
+  function render(data) {
+    const badge = document.getElementById("verdict-badge");
+    badge.textContent = data.verdict;
+    badge.className = "badge " + CFUtils.severityBadgeClass(data.verdict);
+
+    document.getElementById("filename-label").textContent = data.metadata.filename;
+    document.getElementById("file-size").textContent = data.metadata.size_human;
+
+    document.getElementById("risk-score-label").textContent = data.risk_score + "/100";
+    const bar = document.getElementById("risk-bar");
+    bar.style.width = data.risk_score + "%";
+    bar.className = "progress-fill " + (data.risk_score >= 60 ? "tone-danger" : data.risk_score >= 30 ? "tone-warning" : "tone-success");
+
+    const hashRows = [["MD5", data.hashes.md5], ["SHA1", data.hashes.sha1], ["SHA256", data.hashes.sha256]];
+    document.querySelector("#hash-table tbody").innerHTML = hashRows.map(([k, v]) =>
+      `<tr><td style="color:var(--text-muted);width:15%;">${k}</td><td class="mono" style="word-break:break-all;">${v}</td></tr>`).join("");
+
+    const flagsList = document.getElementById("flags-list");
+    flagsList.innerHTML = "";
+    if (data.malware_match) {
+      flagsList.innerHTML += `<li class="signal-item danger"><span class="signal-icon">☠</span>Matched known threat: <strong>${CFUtils.escapeHtml(data.malware_match.name)}</strong> (${data.malware_match.type}) via ${data.malware_match.matched_hash_type.toUpperCase()} hash.</li>`;
+    }
+    data.flags.forEach(f => {
+      const isDanger = data.risk_score >= 40;
+      flagsList.innerHTML += `<li class="signal-item ${isDanger ? 'danger' : ''}"><span class="signal-icon">${isDanger ? '⚠' : 'ℹ'}</span>${CFUtils.escapeHtml(f)}</li>`;
+    });
+  }
+
+  document.getElementById("download-pdf-btn").addEventListener("click", () => downloadReport("pdf"));
+  document.getElementById("download-json-btn").addEventListener("click", () => downloadReport("json"));
+  document.getElementById("preview-pdf-btn").addEventListener("click", () => downloadReport("pdf", true));
+
+  async function downloadReport(format, preview = false) {
+    if (!lastResult) return;
+    try {
+      const payload = {
+        format, module: "File Analysis",
+        data: {
+          target: lastResult.metadata.filename, verdict: lastResult.verdict,
+          risk_score: lastResult.risk_score,
+          summary: `File security analysis for ${lastResult.metadata.filename} (${lastResult.metadata.size_human}).`,
+          issues: lastResult.flags.map(f => ({ severity: lastResult.risk_score >= 40 ? "High" : "Low", issue: f })),
+          recommendations: lastResult.malware_match
+            ? ["Quarantine or delete this file immediately.", "Scan the source system with a full antivirus/EDR solution.", "Do not execute or open this file."]
+            : ["Continue to scan files from untrusted sources before opening.", "Keep antivirus definitions up to date."],
+          raw_data: lastResult,
+        },
+      };
+      const res = await CFApi.post("/api/report/generate", payload);
+      if (preview) {
+        CFModal.preview(res.download_url + "?inline=1", "File Analysis Report");
+      } else {
+        window.location.href = res.download_url;
+      }
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+})();
+</script>
+{% endblock %}
